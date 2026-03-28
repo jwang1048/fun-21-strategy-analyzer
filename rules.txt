@@ -1,0 +1,19 @@
+rules.txt
+
+The rules are based on blackjack, which I assume the reader is familiar with, with these changes and specifics:
+
+    A shoe of eight 48-card Spanish decks is used. In this case, instead of 10's, the kings are removed from each deck.
+    Dealer hits a soft 17.
+    EARLY surrender is allowed on the first two cards.
+    A player blackjack pays 3-2 and always wins.
+    Otherwise, with neither side having a blackjack, a player 21-point hand always wins.
+    If the player attains a 21-point hand with five cards or more, it shall immediately pay 3-2.
+    The player may double on any number of cards.
+    Double down rescue is allowed (surrendering after doubling).
+    A player 6-7-8 and 7-7-7 in the original hand is an automatic winner and pays 3-2.
+    Player may re-split any pair up to four times (for five hands).
+    Player may draw to split aces.
+    Insurance is permitted
+    No bonuses paid on double downs or split hands
+    players may hit and double all split hands
+    

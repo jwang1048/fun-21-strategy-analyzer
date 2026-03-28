@@ -1,0 +1,15 @@
+Fun 21 Blackjack
+All Kings have been removed
+All players' 21 & Blackjacks will be paid automatically.
+Insurance is permitted.
+Double down on any total and any number of cards, including after splitting.
+No bonuses paid on double downs or split hands
+Players can forfeit/surrender half of their original bet on the first two cards dealt (not allowed on split hands)
+Split any cards of equal value up to four times.
+Players may hit and double all split hands.
+Dealer hits on soft 17.
+Supervisor's decision is final.
+Fun 21 BONUS PAYOUTS
+7-7-7 Pays 3 to 2
+6-7-8 Pays 3 to 2
+5 card (or more) 21 - Pays 3 to 2
