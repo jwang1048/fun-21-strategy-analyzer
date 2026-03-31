@@ -97,24 +97,7 @@ def render_table(title, table_text, is_ev=False):
         html += "</tr>"
     return html + "</tbody></table>"
 
-LuckyLadiesHTML = """
-    <h3>Lucky Ladies Payouts ($5 Bet)</h3>
-    <table class="chart-table" style="font-size:6.8px; table-layout: fixed; margin-top:2px">
-        <thead>
-            <tr><th style="width:72px; text-align:left; padding-left:3px">Outcome</th><th style="width:38px">Pay ($5)</th><th style="width:65px">Probability</th><th>Ret ($)</th></tr>
-        </thead>
-        <tbody>
-            <tr><td style="text-align:left; padding-left:3px">QhQh + Hearts BJ</td><td>$73,285.1</td><td>1/1,169,668</td><td>$0.06</td></tr>
-            <tr><td style="text-align:left; padding-left:3px">QhQh + Suited BJ</td><td>$25,000</td><td>1/346,568</td><td>$0.07</td></tr>
-            <tr><td style="text-align:left; padding-left:3px">QhQh + Unsuited BJ</td><td>$5,000</td><td>1/89,118</td><td>$0.06</td></tr>
-            <tr><td style="text-align:left; padding-left:3px">QhQh (No Dealer BJ)</td><td>$625</td><td>1/2,874</td><td>$0.22</td></tr>
-            <tr><td style="text-align:left; padding-left:3px">Matched 20</td><td>$95</td><td>1/250</td><td>$0.38</td></tr>
-            <tr><td style="text-align:left; padding-left:3px">Suited 20</td><td>$45</td><td>1/72</td><td>$0.63</td></tr>
-            <tr><td style="text-align:left; padding-left:3px">Unsuited 20</td><td>$20</td><td>1/17</td><td>$1.15</td></tr>
-            <tr style="background:#f0f0f0; font-weight:800"><td style="text-align:left; padding-left:3px">Total Ret ($5 Bet)</td><td>--</td><td>--</td><td>$2.56</td></tr>
-        </tbody>
-    </table>
-"""
+import ll_gen
 
 def generate_multi_page(filenames):
     html_header = """<!DOCTYPE html>
@@ -189,9 +172,13 @@ def generate_multi_page(filenames):
         tc_match = re.search(r"TC([-+]?\d*\.?\d*)", filename)
         if tc_match: tc_val = f"True Count {tc_match.group(1)}"
         
+        ll_html, ll_he_5 = ll_gen.get_ll_stats(get_tc_val(filename), bet=5)
+        _, ll_he_10 = ll_gen.get_ll_stats(get_tc_val(filename), bet=10)
+        tc_val_str = f"True Count {get_tc_val(filename)}" if get_tc_val(filename) else "Base Strategy (TC 0.0)"
+        
         page_html = f"""
     <div class="page">
-        <header><h1>Fun 21 Strategy Overview - {tc_val}</h1></header>
+        <header><h1>Fun 21 Strategy Overview - {tc_val_str}</h1></header>
         <div class="grid">
             <div class="column">
                 {render_table("Hard Strategy", charts.get('hard'))}
@@ -230,23 +217,23 @@ def generate_multi_page(filenames):
             <div class="ev-cell">{render_table("Pair Stand EV", charts.get('ev_pair_stand'))}</div>
             <div class="ev-cell">{render_table("Pair Dbl EV", charts.get('ev_pair_double'))}</div>
             <div class="ev-cell">{render_table("Pair Split EV", charts.get('ev_pair_split'))}</div>
-            <div class="ev-cell">{LuckyLadiesHTML}</div>
+            <div class="ev-cell">{ll_html}</div>
             <div class="ev-cell">
                 <div class="he-summary">
-                    <div style="font-weight:950; border-bottom:1.5px solid #000; text-align:center; margin-bottom:4px; font-size:11px; text-transform:uppercase;">House Edge Summary ({tc_val})</div>
+                    <div style="font-weight:950; border-bottom:1.5px solid #000; text-align:center; margin-bottom:4px; font-size:11px; text-transform:uppercase;">House Edge Summary ({tc_val_str})</div>
                     <div style="display:flex; justify-content:space-between"><span>Optimal Strategy HE:</span> <span>{charts.get('opt_he')}%</span></div>
                     <div style="display:flex; justify-content:space-between"><span>Current Chart Strategy:</span> <span>{charts.get('ch_he')}%</span></div>
-                    <div style="display:flex; justify-content:space-between; margin-top:4px; border-top:1.2px solid #000; padding-top:3px;"><span>Lucky Ladies ($5) HE:</span> <span>48.7065%</span></div>
-                    <div style="display:flex; justify-content:space-between"><span>Lucky Ladies ($10) HE:</span> <span>47.7252%</span></div>
+                    <div style="display:flex; justify-content:space-between; margin-top:4px; border-top:1.2px solid #000; padding-top:3px;"><span>Lucky Ladies ($5) HE:</span> <span>{ll_he_5:.4f}%</span></div>
+                    <div style="display:flex; justify-content:space-between"><span>Lucky Ladies ($10) HE:</span> <span>{ll_he_10:.4f}%</span></div>
                     <div style="font-size:7px; margin-top:4px; color:#555; text-align:center; line-height:1.2;">
-                        <em>LL House Edge is verified at ~48% for the Spanish Shoe. The removal of Kings severely reduces 20-total combinations.</em>
+                        <em>LL House Edge is verified dynamically spanning all TCs for the Spanish Shoe. The removal of Kings severely impacts 20-total combinations.</em>
                     </div>
                 </div>
             </div>
         </div>
         <div class="footer">
             <div style="font-weight:900; text-transform:uppercase">Fun 21 (6-Deck) Strategy Card</div>
-            <div style="font-weight:700">8.5" x 11" Letter Ready (v16.2)</div>
+            <div style="font-weight:700">8.5" x 11" Letter Ready (v16.3)</div>
         </div>
     </div>"""
         full_body += page_html
