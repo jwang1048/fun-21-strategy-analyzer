@@ -24,24 +24,23 @@ def initial_deck(tc=0):
     if tc == 0:
         return tuple(base)
     
-    rc = int(round(tc * NUM_DECKS))
+    rc = int(round(tc * NUM_DECKS)) # Approximate remaining decks as full shoe
     d = list(base)
     high_idx = [0, 9]
-    low_idx = [1, 2, 3, 4, 5]
+    low_idx = [2, 3, 4, 5]
     global multi_seed
+    
+    # Positive RC means we have removed MORE low cards.
+    # Negative RC means we have removed MORE high cards.
     for _ in range(abs(rc)):
         if rc > 0:
-            i_h = high_idx[multi_seed % 2]
-            i_l = low_idx[multi_seed % 5]
-            if d[i_l] > 1:
+            i_l = low_idx[multi_seed % len(low_idx)]
+            if d[i_l] > 0:
                 d[i_l] -= 1
-                d[i_h] += 1
         else:
-            i_h = high_idx[multi_seed % 2]
-            i_l = low_idx[multi_seed % 5]
-            if d[i_h] > 1:
+            i_h = high_idx[multi_seed % len(high_idx)]
+            if d[i_h] > 0:
                 d[i_h] -= 1
-                d[i_l] += 1
         multi_seed += 1
     return tuple(d)
 
@@ -278,6 +277,183 @@ def generate_hard_hand(val, length):
             return comb
     return None
 
+from math import factorial as _fact
+
+def weighted_soft_action(v, n, up_idx, dk):
+    """Return the probability-weighted best action for an n-card soft-v hand.
+
+    Enumerates ALL valid n-card soft-v compositions, weights each by
+    the probability of being dealt that composition given the current shoe,
+    then returns the action that maximises the weighted expected value.
+    This avoids the bias of picking a single canonical composition.
+    """
+    dk_no_up = deck_remove(dk, (up_idx,))
+    ds_no_up = sum(dk_no_up)
+
+    weighted_evs = {}   # action -> sum of P(comp) * EV(action | comp)
+    total_weight = 0.0
+
+    for h in itertools.combinations_with_replacement(range(10), n):
+        ht, hs = get_hand_total(h)
+        if ht != v or not hs:
+            continue
+
+        # --- Probability of this unordered composition ---
+        deck_copy = list(dk_no_up)
+        prob = 1.0
+        ds = ds_no_up
+        valid = True
+        for card in h:
+            if deck_copy[card] <= 0:
+                valid = False
+                break
+            prob *= deck_copy[card] / ds
+            deck_copy[card] -= 1
+            ds -= 1
+        if not valid or prob <= 0.0:
+            continue
+
+        # Multinomial coefficient: n! / (k1! * k2! * ...)
+        counts = {}
+        for c in h:
+            counts[c] = counts.get(c, 0) + 1
+        multi = _fact(n)
+        for cnt in counts.values():
+            multi //= _fact(cnt)
+        prob *= multi
+
+        # --- EVs for each action via ev_play ---
+        dk_hand = deck_remove(dk_no_up, h)
+        _, _, pre_bj_evs, _ = ev_play(h, up_idx, 0, dk_hand, False)
+        # pre_bj_evs keys: 'Stand', 'Hit', 'Double' (no Split for non-pairs, no Surr for n>2)
+        for action, ev in pre_bj_evs.items():
+            if action in ('Stand', 'Hit', 'Double'):
+                weighted_evs[action] = weighted_evs.get(action, 0.0) + prob * ev
+
+        total_weight += prob
+
+    if total_weight <= 0.0 or not weighted_evs:
+        return None
+
+    best = max(weighted_evs, key=lambda a: weighted_evs[a] / total_weight)
+    return best
+
+
+def weighted_hard_2card(v, up_idx, dk):
+    """Probability-weighted actions and EV dicts for a 2-card hard-v hand.
+
+    Returns (a_with_surr, a_no_surr, pre_bj_evs, post_bj_evs) where the EVs
+    are probability-weighted averages across all valid 2-card hard-v compositions.
+    """
+    dk_no_up = deck_remove(dk, (up_idx,))
+    ds_no_up = sum(dk_no_up)
+    pre_evs_w = {}   # Hand action EVs before BJ adjustment (Stand/Hit/Double/Split)
+    post_evs_w = {}  # BJ-adjusted EVs including surrender options
+    total_weight = 0.0
+
+    for h in itertools.combinations_with_replacement(range(10), 2):
+        ht, hs = get_hand_total(h)
+        if ht != v or hs:  # must be a hard total
+            continue
+        if h[0] == h[1]:    # pairs are handled by the separate pairs table
+            continue
+
+        deck_copy = list(dk_no_up)
+        prob = 1.0
+        ds = ds_no_up
+        valid = True
+        for card in h:
+            if deck_copy[card] <= 0:
+                valid = False
+                break
+            prob *= deck_copy[card] / ds
+            deck_copy[card] -= 1
+            ds -= 1
+        if not valid or prob <= 0.0:
+            continue
+
+        # 2-card multinomial: 2 orderings if distinct, 1 if pair
+        prob *= 1 if h[0] == h[1] else 2
+
+        dk_hand = deck_remove(dk_no_up, h)
+        _, _, pre_evs, post_evs = ev_play(h, up_idx, 0, dk_hand, True)
+
+        for action, ev in pre_evs.items():
+            pre_evs_w[action] = pre_evs_w.get(action, 0.0) + prob * ev
+        for action, ev in post_evs.items():
+            post_evs_w[action] = post_evs_w.get(action, 0.0) + prob * ev
+
+        total_weight += prob
+
+    if total_weight <= 0.0:
+        return 'Hit', 'Hit', {}, {}
+
+    for a in pre_evs_w:
+        pre_evs_w[a] /= total_weight
+    for a in post_evs_w:
+        post_evs_w[a] /= total_weight
+
+    # Best action considering surrender
+    a_surr = max(post_evs_w, key=lambda a: post_evs_w[a])
+    # Best action excluding surrender options
+    no_surr_evs = {a: e for a, e in post_evs_w.items()
+                   if a not in ('LateSurrender', 'EarlySurrender')}
+    a_no_surr = max(no_surr_evs, key=lambda a: no_surr_evs[a]) if no_surr_evs else a_surr
+
+    return a_surr, a_no_surr, pre_evs_w, post_evs_w
+
+
+def weighted_hard_action(v, n, up_idx, dk):
+    """Probability-weighted best action for an n-card (n>=3) hard-v hand.
+
+    Mirrors weighted_soft_action but filters for hard (non-soft) totals.
+    """
+    dk_no_up = deck_remove(dk, (up_idx,))
+    ds_no_up = sum(dk_no_up)
+    weighted_evs = {}
+    total_weight = 0.0
+
+    for h in itertools.combinations_with_replacement(range(10), n):
+        ht, hs = get_hand_total(h)
+        if ht != v or hs:  # must be hard
+            continue
+
+        deck_copy = list(dk_no_up)
+        prob = 1.0
+        ds = ds_no_up
+        valid = True
+        for card in h:
+            if deck_copy[card] <= 0:
+                valid = False
+                break
+            prob *= deck_copy[card] / ds
+            deck_copy[card] -= 1
+            ds -= 1
+        if not valid or prob <= 0.0:
+            continue
+
+        counts = {}
+        for c in h:
+            counts[c] = counts.get(c, 0) + 1
+        multi = _fact(n)
+        for cnt in counts.values():
+            multi //= _fact(cnt)
+        prob *= multi
+
+        dk_hand = deck_remove(dk_no_up, h)
+        _, _, pre_evs, _ = ev_play(h, up_idx, 0, dk_hand, False)
+
+        for action, ev in pre_evs.items():
+            if action in ('Stand', 'Hit', 'Double'):
+                weighted_evs[action] = weighted_evs.get(action, 0.0) + prob * ev
+
+        total_weight += prob
+
+    if total_weight <= 0.0 or not weighted_evs:
+        return None
+
+    return max(weighted_evs, key=lambda a: weighted_evs[a] / total_weight)
+
 chart_fun21_memo = {}
 def chart_fun21_ev(hand, upcard_idx, num_splits, deck_state, lookup, can_surrender=True):
     state = (tuple(sorted(hand)), upcard_idx, num_splits, can_surrender, deck_state)
@@ -416,24 +592,14 @@ def compute_column(args):
     results = {'evs': {}, 'ev_init': {}}
     for v in range(5, 21):
         acts = []
-        h2 = generate_hard_hand(v, 2)
-        if h2:
-            d2 = deck_remove(dk, h2 + (up_idx,))
-            _, a2_s, _, _ = ev_play(h2, up_idx, 0, d2, True)
-            _, a2_ns, p, i = ev_play(h2, up_idx, 0, d2, False)
-            acts.extend([a2_s, a2_ns])
-            results['evs'][f'hard_{v}'], results['ev_init'][f'hard_{v}'] = p, i
-        else:
-            acts.extend(["Hit", "Hit"])
-            
+        a2_s, a2_ns, pre_evs, post_evs = weighted_hard_2card(v, up_idx, dk)
+        acts.extend([a2_s, a2_ns])
+        results['evs'][f'hard_{v}'] = pre_evs
+        results['ev_init'][f'hard_{v}'] = post_evs
+
         for n in range(3, 7):
-            h = generate_hard_hand(v, n)
-            if not h:
-                acts.append(acts[-1])
-                continue
-            d3 = deck_remove(dk, h + (up_idx,))
-            _, a, _, _ = ev_play(h, up_idx, 0, d3, False)
-            acts.append(a)
+            a = weighted_hard_action(v, n, up_idx, dk)
+            acts.append(a if a is not None else acts[-1])
             
         base_not = get_notation_from_acts(acts)
         bonus_not = ""
@@ -465,15 +631,8 @@ def compute_column(args):
         results['evs'][f'soft_{v}'], results['ev_init'][f'soft_{v}'] = p, i
         
         for n in range(3, 7):
-            # A plus (n-1) cards representing sum v-11
-            sh = generate_hard_hand(v-11, n-1)
-            if sh:
-                h_soft = (0,) + sh
-                d_soft = deck_remove(dk, h_soft + (up_idx,))
-                _, a, _, _ = ev_play(h_soft, up_idx, 0, d_soft, False)
-                acts.append(a)
-            else:
-                acts.append(acts[-1])
+            a = weighted_soft_action(v, n, up_idx, dk)
+            acts.append(a if a is not None else acts[-1])
         results[f'soft_{v}'] = get_notation_from_acts(acts).center(7)
 
     for pidx in range(10):
@@ -492,7 +651,9 @@ def compute_column(args):
         results[f'pair_{RANKS[pidx]}'] = res_str.center(7)
         results['evs'][f'pair_{RANKS[pidx]}'], results['ev_init'][f'pair_{RANKS[pidx]}'] = p, i
     for v in range(12, 18):
-        h = (9, v-10)
+        # h is T (idx 9) + card that makes total v. T=10, so other card value = v-10.
+        # RANK_VALUES: index 0=A(1), 1=2(2), ..., idx k = k+1 for k>=1. So index = v-10-1 = v-11.
+        h = (9, v - 11)
         d_res = deck_remove(dk, h + (up_idx,))
         st_ev = ev_stand(h, up_idx, 0, d_res, is_doubled=True)
         results[f'rescue_{v}'] = ("Rescue" if st_ev < -0.5 else "Stand").center(7)
