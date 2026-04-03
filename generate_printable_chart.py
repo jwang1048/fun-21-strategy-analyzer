@@ -54,9 +54,9 @@ def parse_charts(filename):
                     charts[k] = sub_match.group(1).strip()
                     
     # Parse House Edge
-    he_match = re.search(r"Optimal House Edge:\s+([\d.]+)%", content)
+    he_match = re.search(r"Optimal House Edge:\s+([-\d.]+)%", content)
     charts['opt_he'] = he_match.group(1) if he_match else "0.56"
-    ch_match = re.search(r"Fun 21 Chart House Edge:\s+([\d.]+)%", content)
+    ch_match = re.search(r"Fun 21 Chart House Edge:\s+([-\d.]+)%", content)
     charts['ch_he'] = ch_match.group(1) if ch_match else "0.57"
                 
     return charts

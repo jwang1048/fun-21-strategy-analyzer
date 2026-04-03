@@ -357,6 +357,15 @@ def weighted_hard_2card(v, up_idx, dk):
             continue
         if h[0] == h[1]:    # pairs are handled by the separate pairs table
             continue
+        # Bonus-eligible hands get their own h67/h68/h78 annotation and must be
+        # excluded here so their inflated hit EV (from the 6-7-8 bonus payout)
+        # doesn't corrupt the base weighted action.
+        if v == 13 and h == (5, 6):   # 6+7 → h67 bonus
+            continue
+        if v == 14 and h == (5, 7):   # 6+8 → h68 bonus
+            continue
+        if v == 15 and h == (6, 7):   # 7+8 → h78 bonus
+            continue
 
         deck_copy = list(dk_no_up)
         prob = 1.0
@@ -393,12 +402,25 @@ def weighted_hard_2card(v, up_idx, dk):
     for a in post_evs_w:
         post_evs_w[a] /= total_weight
 
-    # Best action considering surrender
-    a_surr = max(post_evs_w, key=lambda a: post_evs_w[a])
-    # Best action excluding surrender options
-    no_surr_evs = {a: e for a, e in post_evs_w.items()
-                   if a not in ('LateSurrender', 'EarlySurrender')}
-    a_no_surr = max(no_surr_evs, key=lambda a: no_surr_evs[a]) if no_surr_evs else a_surr
+    # --- Determine actions, mirroring ev_play's surrender threshold logic ---
+    # Best non-surrender action from weighted pre-BJ EVs
+    non_surr_pre = {a: e for a, e in pre_evs_w.items()
+                    if a not in ('LateSurrender', 'EarlySurrender')}
+    if not non_surr_pre:
+        return 'Hit', 'Hit', pre_evs_w, post_evs_w
+
+    a_no_surr = max(non_surr_pre, key=lambda a: non_surr_pre[a])
+    best_pre_bj_ev   = non_surr_pre[a_no_surr]
+    # BJ-adjusted EV for that same action (from weighted post_evs)
+    best_post_bj_ev  = post_evs_w.get(a_no_surr, best_pre_bj_ev)
+
+    # Apply the same -0.5 thresholds ev_play uses
+    if best_pre_bj_ev < -0.5:
+        a_surr = 'LateSurrender'       # R: surrender even without BJ
+    elif best_post_bj_ev < -0.5:
+        a_surr = 'EarlySurrender'      # r: surrender only to avoid BJ risk
+    else:
+        a_surr = a_no_surr
 
     return a_surr, a_no_surr, pre_evs_w, post_evs_w
 
